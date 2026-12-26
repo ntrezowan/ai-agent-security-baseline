@@ -1,0 +1,85 @@
+# Collects gateway metrics and alerts when an agent is blocked, refused, or too busy.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: agent-gateway
+  namespace: agent-gateway
+spec:
+  selector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: agent-gateway
+  podMetricsEndpoints:
+    - portNumber: 15020
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agent-gateway
+  namespace: agent-gateway
+spec:
+  groups:
+    - name: agent-gateway
+      rules:
+        - alert: AgentToolCallsBlocked
+          expr: |
+            sum by (server, resource) (
+              increase(agentgateway_mcp_requests_total{
+                namespace="agent-gateway",
+                outcome=~"gateway_error|protocol_error"
+              }[10m])
+            ) > 3
+          labels:
+            severity: warning
+          annotations:
+            summary: Tool calls are being blocked or are failing.
+            description: >-
+              {{ $value | humanize }} calls to {{ $labels.resource }} on
+              {{ $labels.server }} failed in 10 minutes. An agent may have been
+              tricked. Check the access logs for the caller.
+        - alert: AgentRequestsRefused
+          expr: |
+            sum by (status) (
+              increase(agentgateway_requests_total{
+                namespace="agent-gateway",
+                status=~"401|403"
+              }[10m])
+            ) > 10
+          labels:
+            severity: warning
+          annotations:
+            summary: The gateway is refusing requests.
+            description: >-
+              {{ $value | humanize }} requests got status {{ $labels.status }}
+              in 10 minutes. Look for a stolen or expired token.
+        - alert: AgentRateLimited
+          expr: |
+            sum(
+              increase(agentgateway_requests_total{
+                namespace="agent-gateway",
+                status="429"
+              }[10m])
+            ) > 20
+          labels:
+            severity: warning
+          annotations:
+            summary: An agent keeps hitting its limit and may be stuck in a loop.
+        - alert: AgentModelTokensHigh
+          expr: |
+            sum(
+              increase(agentgateway_gen_ai_client_token_usage_sum{
+                namespace="agent-gateway"
+              }[1h])
+            ) > 1000000
+          labels:
+            severity: warning
+          annotations:
+            summary: Agents used more than 1 million model tokens in an hour.
+        - alert: AgentGatewayNoData
+          expr: absent(up{namespace="agent-gateway"} == 1)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: No gateway metrics, so agent activity is not being watched.

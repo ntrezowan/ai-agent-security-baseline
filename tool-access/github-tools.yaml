@@ -1,0 +1,51 @@
+# Lets the agent open pull requests, but not merge them.
+# It can only use one repository and only write to branches that start with agent/.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: github-tools-allowed
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: github-tools
+  backend:
+    mcp:
+      authorization:
+        action: Allow
+        policy:
+          matchExpressions:
+            - >-
+              jwt.iss == "https://oidc.example.com/cluster" &&
+              jwt.sub == "system:serviceaccount:agents:incident-agent" &&
+              mcp.tool.name in [
+                "get_file_contents",
+                "list_branches",
+                "create_branch",
+                "push_files",
+                "create_pull_request",
+                "list_pull_requests",
+                "pull_request_read"
+              ]
+      guardrails:
+        processors:
+          - methods:
+              tools/call: Request
+            expression:
+              condition: >-
+                !(has(mcp.params.arguments) &&
+                has(mcp.params.arguments.owner) &&
+                has(mcp.params.arguments.repo) &&
+                mcp.params.arguments.owner == "example-org" &&
+                mcp.params.arguments.repo == "platform-config")
+              reject: Only the example-org/platform-config repository is allowed.
+          - methods:
+              tools/call: Request
+            expression:
+              condition: >-
+                mcp.params.name in ["create_branch", "push_files"] &&
+                !(has(mcp.params.arguments) &&
+                has(mcp.params.arguments.branch) &&
+                mcp.params.arguments.branch.startsWith("agent/"))
+              reject: Agents can only write to branches that start with agent/.

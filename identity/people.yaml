@@ -1,0 +1,36 @@
+# People sign in through Keycloak from their own AI client.
+# Only members of the sre group can use the Kubernetes tools.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: people-login-kubernetes
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: kubernetes-tools-people
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://sso.example.com/realms/platform
+          audiences:
+            - https://agent-gateway.example.com:8443/people/kubernetes
+          jwks:
+            remote:
+              url: https://sso.example.com/realms/platform/protocol/openid-connect/certs
+      mcp:
+        provider: Keycloak
+        clientId: ai-client
+        resourceMetadata:
+          resource: https://agent-gateway.example.com:8443/people/kubernetes
+          scopesSupported:
+            - kubernetes-tools
+          bearerMethodsSupported:
+            - header
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - has(jwt.groups) && "sre" in jwt.groups

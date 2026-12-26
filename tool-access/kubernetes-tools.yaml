@@ -1,0 +1,41 @@
+# Lists the only Kubernetes tools that can be used. All of them are read-only.
+# Any tool that is not listed is blocked.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: kubernetes-tools-allowed
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: kubernetes-tools
+  backend:
+    mcp:
+      authorization:
+        action: Allow
+        policy:
+          matchExpressions:
+            - >-
+              jwt.iss == "https://oidc.example.com/cluster" &&
+              jwt.sub == "system:serviceaccount:agents:incident-agent" &&
+              mcp.tool.name in [
+                "events_list",
+                "pods_list_in_namespace",
+                "pods_get",
+                "pods_log",
+                "resources_list",
+                "resources_get"
+              ]
+            - >-
+              jwt.iss == "https://sso.example.com/realms/platform" &&
+              has(jwt.groups) && "sre" in jwt.groups &&
+              mcp.tool.name in [
+                "events_list",
+                "pods_list_in_namespace",
+                "pods_get",
+                "pods_log",
+                "pods_top",
+                "resources_list",
+                "resources_get"
+              ]

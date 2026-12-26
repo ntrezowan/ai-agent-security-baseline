@@ -1,0 +1,14 @@
+# Starts one agent for one incident and deletes it when the work ends.
+# Set shutdownTime to about an hour from now, so a stuck agent is also removed.
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxClaim
+metadata:
+  name: incident-1234
+  namespace: agents
+spec:
+  warmPoolRef:
+    name: incident-agent
+  lifecycle:
+    shutdownPolicy: Delete
+    shutdownTime: "2027-01-15T15:00:00Z"
+    ttlSecondsAfterFinished: 300

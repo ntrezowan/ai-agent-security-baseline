@@ -1,0 +1,20 @@
+# Emergency stop. Blocks every agent and person at the gateway.
+# Do not apply this with the other files. Delete it to allow traffic again.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: emergency-block-all
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agent-gateway
+  strategy:
+    inheritance: Override
+  traffic:
+    authorization:
+      action: Deny
+      policy:
+        matchExpressions:
+          - "true"

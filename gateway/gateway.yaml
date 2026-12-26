@@ -1,0 +1,57 @@
+# The only door between agents, tools, and the AI model. HTTPS only.
+# The second Service has a fixed IP, so sandboxes can reach the gateway without DNS.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: agent-gateway-tls
+  namespace: agent-gateway
+spec:
+  secretName: agent-gateway-tls
+  dnsNames:
+    - agent-gateway.example.com
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-dns
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: agent-gateway
+  namespace: agent-gateway
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-scheme: internal
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 8443
+      hostname: agent-gateway.example.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: agent-gateway-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-gateway-internal
+  namespace: agent-gateway
+spec:
+  type: ClusterIP
+  clusterIP: 10.96.0.50
+  selector:
+    gateway.networking.k8s.io/gateway-name: agent-gateway
+  ports:
+    - name: https
+      port: 8443
+      targetPort: 8443

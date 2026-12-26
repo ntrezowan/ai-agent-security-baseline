@@ -1,0 +1,45 @@
+# Stops a looping agent from flooding tools or running up the AI bill.
+# Limits apply to each agent or person, on each gateway pod.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: tool-call-limit
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: kubernetes-tools-agents
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: kubernetes-tools-people
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: github-tools
+  traffic:
+    rateLimit:
+      local:
+        - requests: 60
+          unit: Minutes
+          burst: 20
+          key: jwt.sub
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: model-token-limit
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: model
+  traffic:
+    rateLimit:
+      local:
+        - tokens: 500000
+          unit: Hours
+          key: jwt.sub
+        - requests: 60
+          unit: Minutes
+          key: jwt.sub

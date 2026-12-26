@@ -1,0 +1,79 @@
+# Agents sign in with a Kubernetes token that lasts 10 minutes, so there is no password to steal.
+# Each path needs its own token, and only the named agent is accepted.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agent-login-kubernetes
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: kubernetes-tools-agents
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://oidc.example.com/cluster
+          audiences:
+            - https://agent-gateway.example.com:8443/agents/kubernetes
+          jwks:
+            remote:
+              url: https://oidc.example.com/cluster/keys
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - jwt.sub == "system:serviceaccount:agents:incident-agent"
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agent-login-github
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: github-tools
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://oidc.example.com/cluster
+          audiences:
+            - https://agent-gateway.example.com:8443/agents/github
+          jwks:
+            remote:
+              url: https://oidc.example.com/cluster/keys
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - jwt.sub == "system:serviceaccount:agents:incident-agent"
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agent-login-model
+  namespace: agent-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: model
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://oidc.example.com/cluster
+          audiences:
+            - https://agent-gateway.example.com:8443/agents/model
+          jwks:
+            remote:
+              url: https://oidc.example.com/cluster/keys
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - jwt.sub == "system:serviceaccount:agents:incident-agent"

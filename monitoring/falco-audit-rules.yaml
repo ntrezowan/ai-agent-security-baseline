@@ -1,0 +1,71 @@
+# Falco rules that watch the Kubernetes audit log for signs of a misused agent.
+# They still work if someone gets around the gateway.
+- list: gateway_deployers
+  items:
+    - system:serviceaccount:argocd:argocd-application-controller
+
+- macro: request_finished
+  condition: ka.stage = "ResponseComplete"
+
+- macro: from_agent_tools
+  condition: ka.user.name = "system:serviceaccount:agent-tools:kubernetes-mcp"
+
+- rule: Agent sandbox used the Kubernetes API
+  desc: Sandboxes get no API token, so any call from their account is unexpected.
+  condition: >
+    request_finished and
+    ka.user.name startswith "system:serviceaccount:agents:"
+  output: >
+    Agent sandbox account used the Kubernetes API
+    (user=%ka.user.name verb=%ka.verb resource=%ka.target.resource
+    namespace=%ka.target.namespace name=%ka.target.name
+    response=%ka.response.code)
+  priority: CRITICAL
+  source: k8s_audit
+  tags: [ai-agent, ASI03, ASI10]
+
+- rule: Agent tool server tried to change something or read a secret
+  desc: The Kubernetes tool server is read-only and has no access to Secrets.
+  condition: >
+    request_finished and from_agent_tools and
+    (ka.verb in (create, update, patch, delete, deletecollection) or
+    ka.target.resource in (secrets, configmaps))
+  output: >
+    Agent tool server tried a forbidden action
+    (verb=%ka.verb resource=%ka.target.resource
+    namespace=%ka.target.namespace name=%ka.target.name
+    response=%ka.response.code)
+  priority: CRITICAL
+  source: k8s_audit
+  tags: [ai-agent, ASI02, ASI03]
+
+- rule: Agent tool server was refused by Kubernetes
+  desc: An agent asked for something outside the namespaces it can read.
+  condition: >
+    request_finished and from_agent_tools and
+    ka.response.code = "403"
+  output: >
+    Kubernetes refused an agent tool call
+    (verb=%ka.verb resource=%ka.target.resource
+    namespace=%ka.target.namespace name=%ka.target.name)
+  priority: WARNING
+  source: k8s_audit
+  tags: [ai-agent, ASI01, ASI02]
+
+- rule: Agent gateway rules were changed by hand
+  desc: Gateway rules should only change through the deployment tool.
+  condition: >
+    request_finished and
+    ka.target.namespace = "agent-gateway" and
+    ka.target.resource in (agentgatewaypolicies, agentgatewaybackends,
+    httproutes, gateways) and
+    ka.verb in (create, update, patch, delete, deletecollection) and
+    not ka.target.subresource = "status" and
+    not ka.user.name in (gateway_deployers)
+  output: >
+    Agent gateway rules were changed by hand
+    (user=%ka.user.name verb=%ka.verb resource=%ka.target.resource
+    name=%ka.target.name response=%ka.response.code)
+  priority: WARNING
+  source: k8s_audit
+  tags: [ai-agent, ASI03, ASI10]

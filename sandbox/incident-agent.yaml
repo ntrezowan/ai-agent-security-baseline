@@ -1,0 +1,134 @@
+# Runs each agent in its own gVisor sandbox, with a few kept ready to start fast.
+# The agent holds no password, and it can only reach the gateway, not even DNS.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
+scheduling:
+  nodeSelector:
+    example.com/sandbox: gvisor
+  tolerations:
+    - key: example.com/sandbox
+      operator: Equal
+      value: gvisor
+      effect: NoSchedule
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: incident-agent
+  namespace: agents
+spec:
+  envVarsInjectionPolicy: Disallowed
+  networkPolicyManagement: Managed
+  networkPolicy:
+    ingress: []
+    egress:
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: agent-gateway
+            podSelector:
+              matchLabels:
+                gateway.networking.k8s.io/gateway-name: agent-gateway
+        ports:
+          - protocol: TCP
+            port: 8443
+  podTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: incident-agent
+    spec:
+      runtimeClassName: gvisor
+      serviceAccountName: incident-agent
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: Never
+      dnsPolicy: None
+      dnsConfig:
+        nameservers:
+          - 127.0.0.1
+      hostAliases:
+        - ip: 10.96.0.50
+          hostnames:
+            - agent-gateway.example.com
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: registry.example.com/platform/incident-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          env:
+            - name: KUBERNETES_TOOLS_URL
+              value: https://agent-gateway.example.com:8443/agents/kubernetes
+            - name: KUBERNETES_TOOLS_TOKEN_FILE
+              value: /var/run/agent-tokens/kubernetes
+            - name: GITHUB_TOOLS_URL
+              value: https://agent-gateway.example.com:8443/agents/github
+            - name: GITHUB_TOOLS_TOKEN_FILE
+              value: /var/run/agent-tokens/github
+            - name: MODEL_URL
+              value: https://agent-gateway.example.com:8443/agents/model
+            - name: MODEL_TOKEN_FILE
+              value: /var/run/agent-tokens/model
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+              ephemeral-storage: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: agent-tokens
+              mountPath: /var/run/agent-tokens
+              readOnly: true
+            - name: work
+              mountPath: /work
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: agent-tokens
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: kubernetes
+                  audience: https://agent-gateway.example.com:8443/agents/kubernetes
+                  expirationSeconds: 600
+              - serviceAccountToken:
+                  path: github
+                  audience: https://agent-gateway.example.com:8443/agents/github
+                  expirationSeconds: 600
+              - serviceAccountToken:
+                  path: model
+                  audience: https://agent-gateway.example.com:8443/agents/model
+                  expirationSeconds: 600
+        - name: work
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: incident-agent
+  namespace: agents
+spec:
+  replicas: 2
+  sandboxTemplateRef:
+    name: incident-agent
+  updateStrategy:
+    type: Recreate

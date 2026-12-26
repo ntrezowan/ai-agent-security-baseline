@@ -1,0 +1,10 @@
+# Blocks all traffic in the agents namespace.
+# The sandbox template then opens one path, to the gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: agents
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

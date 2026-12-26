@@ -1,0 +1,41 @@
+# Access to the AI model. The gateway holds the API key and fixes the model name,
+# so an agent cannot leak the key or switch models.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: model
+  namespace: agent-gateway
+spec:
+  ai:
+    provider:
+      anthropic:
+        model: claude-sonnet-5-6
+  policies:
+    auth:
+      secretRef:
+        name: model-api-key
+    ai:
+      routes:
+        /v1/messages: Messages
+        /v1/messages/count_tokens: AnthropicTokenCount
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: model
+  namespace: agent-gateway
+spec:
+  parentRefs:
+    - name: agent-gateway
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /agents/model/v1/messages
+        - path:
+            type: Exact
+            value: /agents/model/v1/messages/count_tokens
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: model
